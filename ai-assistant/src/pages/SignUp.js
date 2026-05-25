@@ -1,53 +1,84 @@
-import React, { useState } from 'react';
-import {Link, useNavigate} from 'react-router-dom'
-import axios from 'axios'
+import axios from "axios";
+import React, { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+
+import { API_BASE_URL } from "../config";
 
 const Signup = () => {
-    const [name, setName] = useState('');
-    const [email, setEmail] = useState('');
-    const [password, setPassword] = useState('');
-    const navigate = useNavigate();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+  const navigate = useNavigate();
 
-    const savedata = (e) => {
-      e.preventDefault();
-      axios.post('http://localhost:8000/signup', {name, email, password}, { withCredentials: true})
-        .then(result => {
-        console.log(result);
-        navigate('/login');
-        })
-        .catch(error => console.log(error))
+  const saveData = async (event) => {
+    event.preventDefault();
+
+    try {
+      await axios.post(
+        `${API_BASE_URL}/signup`,
+        { name, email, password },
+        { withCredentials: true }
+      );
+      navigate("/login");
+    } catch (error) {
+      setErrorMessage(error.response?.data?.detail || "Unable to create account.");
     }
+  };
+
   return (
     <div>
-      <form onSubmit={savedata}>
-      <div>
-        <h1>Signup</h1>
-        <h4>enter your new account info below</h4>
-      </div>
-      <div>
+      <form onSubmit={saveData}>
         <div>
-            <h3>username</h3>
-            <input type="text" placeholder='enter username' name="username" required onChange={(e) => setName(e.target.value)}/>
+          <h1>Signup</h1>
+          <h4>Enter your new account info below</h4>
+        </div>
+        {errorMessage && <p>{errorMessage}</p>}
+        <div>
+          <h3>Username</h3>
+          <input
+            type="text"
+            placeholder="Enter username"
+            name="username"
+            required
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
         </div>
         <br />
         <div>
-            <h3>email</h3>
-            <input type="text" placeholder='enter email' name="email" required onChange={(e) => setEmail(e.target.value)}/>
+          <h3>Email</h3>
+          <input
+            type="email"
+            placeholder="Enter email"
+            name="email"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
         </div>
         <br />
         <div>
-            <h3>password</h3>
-            <input type="password" placeholder='enter password' name="password" required onChange={(e) => setPassword(e.target.value)}/>
+          <h3>Password</h3>
+          <input
+            type="password"
+            placeholder="Enter password"
+            name="password"
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
         </div>
         <br />
         <div>
-            <button type='submit'>submit</button>
+          <button type="submit">submit</button>
         </div>
-      </div>
+        <p>
+          Already have an account? <Link to="/login">Log in</Link>
+        </p>
       </form>
-    </div> 
+    </div>
   );
 };
 
 export default Signup;
-

@@ -1,51 +1,72 @@
-import React from 'react';
-import { useState } from 'react';
-import axios from 'axios';
-import { useNavigate } from 'react-router-dom';
+import axios from "axios";
+import React, { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+
+import { API_BASE_URL } from "../config";
 
 const Login = () => {
-  const [name, setName] = useState('');
-  const [password, setPassword] = useState('');
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
   const navigate = useNavigate();
 
-  const handleSubmit = (e) => {
-    e.preventDefault()
-    axios.post('http://localhost:8000/login', {name, password}, { withCredentials: true})
-    .then(result => {
-      console.log(result)
-      if(result.data.message === "success") {
-        navigate('/')
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+
+    try {
+      const result = await axios.post(
+        `${API_BASE_URL}/login`,
+        { name, password },
+        { withCredentials: true }
+      );
+
+      if (result.data.message === "success") {
+        navigate("/");
       }
-    })
-    .catch(error => console.log(error))
-    
-  }
+    } catch (error) {
+      setErrorMessage(error.response?.data?.detail || "Unable to log in.");
+    }
+  };
+
   return (
     <div>
       <form onSubmit={handleSubmit}>
-      <div>
-      <div>
-        <h1>Login</h1>
-        <h4>enter your login information below</h4>
-      </div>
-      <div>
         <div>
-            <h3>username</h3>
-            <input type="text" placeholder='enter username' name="username" required onChange={(e) => setName(e.target.value)}/>
+          <h1>Login</h1>
+          <h4>Enter your login information below</h4>
+        </div>
+        {errorMessage && <p>{errorMessage}</p>}
+        <div>
+          <h3>Username</h3>
+          <input
+            type="text"
+            placeholder="Enter username"
+            name="username"
+            required
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
         </div>
         <br />
         <div>
-            <h3>password</h3>
-            <input type="password" placeholder='enter password' name="password" required onChange={(e) => setPassword(e.target.value)}/>
+          <h3>Password</h3>
+          <input
+            type="password"
+            placeholder="Enter password"
+            name="password"
+            required
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
         </div>
         <br />
         <div>
-            <button type='submit'>login</button>
+          <button type="submit">login</button>
         </div>
-      </div>
-
-    </div> 
-    </form>
+        <p>
+          Need an account? <Link to="/signup">Sign up</Link>
+        </p>
+      </form>
     </div>
   );
 };

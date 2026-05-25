@@ -1,0 +1,10 @@
+node_modules
+myenv
+resume_db
+__pycache__/
+*.py[cod]
+*.log
+assistant.db
+test_assistant.db
+temp/
+ai-assistant/build/

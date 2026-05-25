@@ -5,6 +5,7 @@ import AIAssistant from "./pages/AIAssistant";
 import Login from "./pages/LoginPage";
 import Signup from "./pages/SignUp";
 import CalendarPage from "./pages/CalendarPage";
+import NotificationManager from "./Components/NotificationManager";
 import './index.css';
 
 
@@ -13,6 +14,7 @@ const App = () => {
   return (
     <div className="container">
     <Router>
+      <NotificationManager />
       <Routes>
         <Route path="*" element={<Navigate to="/login" />} />
         <Route path="/" element={<AIAssistant />} />

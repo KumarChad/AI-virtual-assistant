@@ -1,12 +1,12 @@
+import os
+
 from sqlalchemy import create_engine
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import declarative_base, sessionmaker
 
 
-DATABASE_URL = "postgresql://postgres:chintu123@localhost:5432/alarm_db"
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./assistant.db")
+CONNECT_ARGS = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
 
-engine = create_engine(DATABASE_URL)
-
-sessionlocal = sessionmaker(autocommit=False ,autoflush=False, bind=engine)
-
+engine = create_engine(DATABASE_URL, connect_args=CONNECT_ARGS)
+sessionlocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, expire_on_commit=False)
 Base = declarative_base()
