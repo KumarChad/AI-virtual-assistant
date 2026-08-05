@@ -1,10 +1,41 @@
-node_modules
-myenv
-resume_db
+# Byte-compiled / cache
 __pycache__/
 *.py[cod]
-*.log
+*.pyo
+.pytest_cache/
+
+# Virtual environments
+venv/
+.venv/
+env/
+myenv/
+
+# Databases
+*.db
+*.db-journal
 assistant.db
 test_assistant.db
+
+# Logs
+*.log
+
+# Environment variables / secrets
+.env
+.env.*
+
+# Temp files / experiment data
 temp/
+resume_db/
+
+# Node / frontend
+node_modules/
 ai-assistant/build/
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editors
+.vscode/
+.idea/

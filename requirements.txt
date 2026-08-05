@@ -1,0 +1,27 @@
+# Core API
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+
+# Database
+sqlalchemy==2.0.36
+alembic==1.14.0
+
+# Auth
+pyjwt==2.10.1
+passlib[bcrypt]==1.7.4
+
+# Real-time signaling for the WebRTC audio chat
+python-socketio==5.11.4
+
+# Assistant features
+ffmpeg-python==0.2.0
+SpeechRecognition==3.11.0
+wikipedia==1.4.0
+sympy==1.13.3
+
+# Optional: enables full LLM chat responses when OPENAI_API_KEY is set
+openai==1.58.1
+
+# Optional: enables fully offline speech transcription
+# pocketsphinx==5.0.4

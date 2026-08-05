@@ -256,11 +256,12 @@ const AIAssistant = () => {
           content: data.answer || "",
         }
       );
-      setStatusMessage(
-        data.mode === "openai"
-          ? "Chatting with full assistant mode."
-          : "Chatting with local assistant mode."
-      );
+      const modeStatusMessages = {
+        openai: "Chatting via the OpenAI API.",
+        local_llm: "Chatting via a locally hosted model.",
+        local: "Chatting with the built-in local assistant (no LLM configured).",
+      };
+      setStatusMessage(modeStatusMessages[data.mode] || "Chatting with the assistant.");
       setErrorMessage("");
     } catch (err) {
       setErrorMessage(err.name === "AbortError" ? "The assistant request timed out. The backend may be busy." : err.message || "Error communicating with the backend.");

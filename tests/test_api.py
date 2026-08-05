@@ -181,6 +181,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(qa_response.status_code, 200)
         self.assertIn("36", qa_response.json()["answer"])
 
+    def test_qa_route_rejects_oversized_math_expression(self):
+        # Chained exponentiation (9**9**9 == 9**(9**9)) is cheap to type but
+        # explosive to evaluate; this must return quickly with a graceful
+        # message instead of hanging the worker thread.
+        self.signup_and_login()
+
+        qa_response = self.client.post("/qa/", json={"question": "what is 9**9**9"})
+        self.assertEqual(qa_response.status_code, 200)
+        self.assertIn("too large", qa_response.json()["answer"])
+
     def test_generate_route_returns_lightweight_response(self):
         response = self.client.post("/generate/", json={"prompt": "hello"})
         self.assertEqual(response.status_code, 200)
@@ -190,6 +200,27 @@ class ApiTests(unittest.TestCase):
     def test_transcribe_route_requires_file(self):
         response = self.client.post("/transcribe/")
         self.assertEqual(response.status_code, 422)
+
+
+class LocalModelSupportTests(unittest.TestCase):
+    """build_openai_client_kwargs is a pure function, so it can be tested
+    directly without needing to reimport main with different env vars."""
+
+    def test_cloud_openai_uses_real_key_and_default_base_url(self):
+        kwargs = main.build_openai_client_kwargs("sk-real-key", None, 20.0)
+        self.assertEqual(kwargs["api_key"], "sk-real-key")
+        self.assertNotIn("base_url", kwargs)
+
+    def test_local_model_server_uses_placeholder_key_and_custom_base_url(self):
+        kwargs = main.build_openai_client_kwargs(None, "http://localhost:11434/v1", 20.0)
+        self.assertEqual(kwargs["base_url"], "http://localhost:11434/v1")
+        self.assertEqual(kwargs["api_key"], main.LOCAL_MODEL_PLACEHOLDER_API_KEY)
+
+    def test_explicit_key_is_kept_even_with_a_local_base_url(self):
+        # Some local servers (e.g. behind an auth proxy) do check the key.
+        kwargs = main.build_openai_client_kwargs("some-key", "http://localhost:8080/v1", 20.0)
+        self.assertEqual(kwargs["api_key"], "some-key")
+        self.assertEqual(kwargs["base_url"], "http://localhost:8080/v1")
 
 
 if __name__ == "__main__":

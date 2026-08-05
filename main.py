@@ -1,10 +1,12 @@
 import logging
 import os
 import re
+import socket
 from time import perf_counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
+from uuid import uuid4
 
 import ffmpeg
 import jwt
@@ -48,11 +50,39 @@ ENABLE_WIKIPEDIA_LOOKUPS = os.getenv("ENABLE_WIKIPEDIA_LOOKUPS", "1") == "1"
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 OPENAI_TIMEOUT_SECONDS = float(os.getenv("OPENAI_TIMEOUT_SECONDS", "20"))
+# Point this at any OpenAI-compatible server (Ollama, LM Studio, vLLM,
+# llama.cpp's server, text-generation-webui, ...) to use a locally hosted
+# model instead of OpenAI's cloud API, e.g. http://localhost:11434/v1 for
+# Ollama. Leave unset to talk to OpenAI directly.
+OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL") or None
+# Most local model servers ignore the API key entirely but the OpenAI SDK
+# still requires a non-empty string to be passed.
+LOCAL_MODEL_PLACEHOLDER_API_KEY = "local-model"
+# Used to label responses so the frontend/logs can tell OpenAI's cloud API
+# apart from a self-hosted model without leaking the base URL itself.
+LLM_MODE_LABEL = "local_llm" if OPENAI_BASE_URL else "openai"
 CHAT_HISTORY_LIMIT = int(os.getenv("CHAT_HISTORY_LIMIT", "12"))
 SLOW_REQUEST_LOG_SECONDS = float(os.getenv("SLOW_REQUEST_LOG_SECONDS", "1.0"))
 TEMP_DIR = Path(os.getenv("TEMP_AUDIO_DIR", "temp"))
-TEMP_DIR.mkdir(exist_ok=True)
+TEMP_DIR.mkdir(parents=True, exist_ok=True)
 _openai_client = None
+
+# Third-party lookups (Wikipedia) go through plain `requests` calls with no
+# explicit timeout, which can hang a worker thread indefinitely on a slow or
+# dead connection. Set a process-wide socket timeout so those calls fail fast
+# instead of tying up the backend's threadpool.
+WIKIPEDIA_TIMEOUT_SECONDS = float(os.getenv("WIKIPEDIA_TIMEOUT_SECONDS", "8"))
+socket.setdefaulttimeout(WIKIPEDIA_TIMEOUT_SECONDS)
+
+# Reject math expressions that are technically valid but computationally
+# explosive (e.g. "9**9**9"), which would otherwise hang the worker thread
+# handling the request.
+MAX_MATH_EXPRESSION_LENGTH = int(os.getenv("MAX_MATH_EXPRESSION_LENGTH", "64"))
+MAX_MATH_EXPONENT = int(os.getenv("MAX_MATH_EXPONENT", "12"))
+
+# Cookies are not marked Secure by default so login works over plain HTTP in
+# local development. Set COOKIE_SECURE=1 once the app is served over HTTPS.
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "0") == "1"
 
 MONTHS = {
     "january": 1,
@@ -196,12 +226,40 @@ def get_db():
         db.close()
 
 
+def build_openai_client_kwargs(
+    api_key: Optional[str],
+    base_url: Optional[str],
+    timeout: float,
+) -> dict[str, object]:
+    """Build kwargs for the OpenAI SDK client.
+
+    With no base_url this talks to OpenAI's cloud API using a real api_key.
+    With a base_url set, it targets any OpenAI-compatible server instead
+    (Ollama, LM Studio, vLLM, llama.cpp's server, ...) and falls back to a
+    placeholder api_key, since most local servers ignore it but the SDK
+    still requires a non-empty string.
+    """
+    kwargs: dict[str, object] = {
+        "api_key": api_key or LOCAL_MODEL_PLACEHOLDER_API_KEY,
+        "timeout": timeout,
+    }
+    if base_url:
+        kwargs["base_url"] = base_url
+    return kwargs
+
+
 def get_openai_client():
     global _openai_client
-    if not OPENAI_API_KEY or OpenAI is None:
+    # Enable the LLM-backed path if either a real OpenAI key is configured,
+    # or a base_url points at a self-hosted, OpenAI-compatible model server.
+    if not OPENAI_API_KEY and not OPENAI_BASE_URL:
+        return None
+    if OpenAI is None:
         return None
     if _openai_client is None:
-        _openai_client = OpenAI(api_key=OPENAI_API_KEY, timeout=OPENAI_TIMEOUT_SECONDS)
+        _openai_client = OpenAI(
+            **build_openai_client_kwargs(OPENAI_API_KEY, OPENAI_BASE_URL, OPENAI_TIMEOUT_SECONDS)
+        )
     return _openai_client
 
 
@@ -696,6 +754,28 @@ def extract_math_expression(question: str) -> Optional[str]:
     return expression
 
 
+def is_math_expression_too_complex(expression: str) -> bool:
+    """Guard against expressions that are short to type but explosive to evaluate."""
+    if len(expression) > MAX_MATH_EXPRESSION_LENGTH:
+        return True
+
+    # Chained exponentiation (e.g. "9**9**9") keeps each individual exponent
+    # small while the actual result explodes, since "**" is right-associative
+    # (9**9**9 == 9**(9**9) == 9**387420489). Only a single "**" is allowed.
+    if expression.count("**") > 1:
+        return True
+
+    for exponent_match in re.finditer(r"\*\*\s*(-?\d+(?:\.\d+)?)", expression):
+        try:
+            exponent_value = abs(float(exponent_match.group(1)))
+        except ValueError:
+            return True
+        if exponent_value > MAX_MATH_EXPONENT:
+            return True
+
+    return False
+
+
 def answer_math_question(question: str) -> Optional[str]:
     if sympy is None:
         return None
@@ -703,6 +783,9 @@ def answer_math_question(question: str) -> Optional[str]:
     expression = extract_math_expression(question)
     if not expression:
         return None
+
+    if is_math_expression_too_complex(expression):
+        return "That expression is too large for me to calculate safely. Try smaller numbers."
 
     try:
         result = sympy.sympify(expression)
@@ -864,7 +947,7 @@ def generate_public_response(prompt: str) -> dict[str, Optional[str]]:
         context = fetch_wikipedia_context(prompt)
         llm_response = generate_openai_chat_response(prompt, pseudo_user, [], context)
         if llm_response:
-            return {"answer": llm_response, "context": context, "mode": "openai"}
+            return {"answer": llm_response, "context": context, "mode": LLM_MODE_LABEL}
 
     local_response = build_local_chat_response(prompt, None, [], None)
     local_response["mode"] = "local"
@@ -880,7 +963,7 @@ def answer_chat_question(question: str, user: User, db: Session) -> dict[str, ob
         llm_response = generate_openai_chat_response(question, user, history, context)
         if llm_response:
             answer = llm_response
-            mode = "openai"
+            mode = LLM_MODE_LABEL
             context_used = context
         else:
             local_response = build_local_chat_response(question, user, history, db)
@@ -921,6 +1004,12 @@ def transcribe_audio_file(source_path: Path) -> str:
     except ffmpeg.Error as exc:
         logger.error("Audio conversion failed: %s", exc)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unable to convert uploaded audio.")
+    except (FileNotFoundError, OSError) as exc:
+        logger.error("ffmpeg binary not available: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Audio conversion is unavailable because ffmpeg is not installed on the server.",
+        )
 
     recognizer = sr.Recognizer()
     try:
@@ -1015,7 +1104,7 @@ def login(user: UserLogin, response: Response, db: Session = Depends(get_db)) ->
         key="access_token",
         value=f"Bearer {token}",
         httponly=True,
-        secure=False,
+        secure=COOKIE_SECURE,
         samesite="lax",
         max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
@@ -1149,7 +1238,11 @@ def clear_chat_history(
 
 @api.post("/transcribe/")
 async def transcribe_audio(file: UploadFile = File(...)) -> dict[str, str]:
-    source_path = TEMP_DIR / file.filename
+    # file.filename is client-controlled; take only the basename so a crafted
+    # name like "../../etc/passwd" can't write outside TEMP_DIR, and prefix
+    # with a random token so concurrent uploads never collide.
+    safe_filename = Path(file.filename or "recording").name or "recording"
+    source_path = TEMP_DIR / f"{uuid4().hex}_{safe_filename}"
     with source_path.open("wb") as output_file:
         output_file.write(await file.read())
 
